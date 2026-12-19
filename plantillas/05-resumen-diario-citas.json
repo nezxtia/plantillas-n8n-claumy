@@ -1,0 +1,369 @@
+{
+  "name": "Resumen diario de citas por email (Google Calendar) v1.0",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                1,
+                2,
+                3,
+                4,
+                5,
+                6
+              ],
+              "triggerAtHour": 7,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "id": "5c4e0b84-8dc1-5329-bd6e-4bf4262907ff",
+      "name": "Cada mañana, de lunes a sábado",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "244ad97b-6758-58e5-9693-b5c26c85dc0f",
+              "name": "negocio",
+              "value": "Mi Negocio",
+              "type": "string"
+            },
+            {
+              "id": "21eebcbf-8100-5454-8c61-25396c2bddb1",
+              "name": "emailRemitente",
+              "value": "avisos@ejemplo.com",
+              "type": "string"
+            },
+            {
+              "id": "d7a1f24b-34db-569a-9360-d7b6d8b24958",
+              "name": "emailAviso",
+              "value": "dueno@ejemplo.com",
+              "type": "string"
+            },
+            {
+              "id": "ff3d1bc3-7616-58ce-8130-ab13265c8aef",
+              "name": "urlN8n",
+              "value": "https://tu-n8n.ejemplo.com",
+              "type": "string"
+            },
+            {
+              "id": "16710c43-9e35-5f6e-978a-857921fb30b0",
+              "name": "zona",
+              "value": "Europe/Madrid",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "d972e720-b06f-5c18-9609-2ac62affdcb7",
+      "name": "Configuración",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "value": "tu-calendario@ejemplo.com",
+          "mode": "id"
+        },
+        "returnAll": true,
+        "timeMin": "={{ $now.startOf('day').toISO() }}",
+        "timeMax": "={{ $now.endOf('day').toISO() }}",
+        "options": {
+          "singleEvents": true,
+          "orderBy": "startTime"
+        }
+      },
+      "id": "82a21b64-dd9b-5419-9243-c02429b0b06e",
+      "name": "Leer citas de hoy",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        480,
+        200
+      ],
+      "alwaysOutputData": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Monta el resumen del día: lista ordenada, avisa de solapes y funciona también sin citas.\nconst cfg = $('Configuración').first().json;\nconst zona = cfg.zona || 'Europe/Madrid';\nconst esc = s => String(s == null ? '' : s).replace(/[&<>\"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst plano = s => String(s == null ? '' : s).replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim();\n\nconst eventos = $input.all().map(i => i.json)\n  .filter(e => e && e.id && e.status !== 'cancelled' && e.start)\n  .map(e => {\n    const todoDia = !!e.start.date && !e.start.dateTime;\n    const ini = todoDia ? null : DateTime.fromISO(e.start.dateTime, { zone: zona });\n    const fin = todoDia || !e.end || !e.end.dateTime ? null : DateTime.fromISO(e.end.dateTime, { zone: zona });\n    const invitado = (e.attendees || []).find(a => !a.self && !a.resource && !a.organizer);\n    return {\n      todoDia, ini, fin,\n      titulo: plano(e.summary || '(sin título)').slice(0, 120),\n      cliente: invitado ? (invitado.displayName || '') : '',\n      lugar: plano(e.location || '').slice(0, 80),\n      nota: plano(e.description || '').slice(0, 100)\n    };\n  })\n  .sort((a, b) => (a.todoDia ? -1 : 0) - (b.todoDia ? -1 : 0) || (a.ini && b.ini ? a.ini.toMillis() - b.ini.toMillis() : 0));\n\nconst hoy = DateTime.now().setZone(zona).setLocale('es');\nconst fecha = hoy.toFormat(\"cccc d 'de' LLLL\");\nlet solapes = 0;\nlet anteriorFin = null;\nconst lineas = [];\nfor (const e of eventos) {\n  let hora = 'Todo el día';\n  let aviso = '';\n  if (!e.todoDia) {\n    hora = e.ini.toFormat('HH:mm') + (e.fin ? '-' + e.fin.toFormat('HH:mm') : '');\n    if (anteriorFin && e.ini < anteriorFin) { aviso = ' (se solapa con la anterior)'; solapes++; }\n    if (e.fin && (!anteriorFin || e.fin > anteriorFin)) anteriorFin = e.fin;\n  }\n  const extra = [e.cliente, e.lugar, e.nota].filter(Boolean).join(' · ');\n  lineas.push({ hora, titulo: e.titulo, extra, aviso });\n}\n\nconst total = lineas.length;\nconst asunto = total === 0\n  ? cfg.negocio + ': hoy no hay citas (' + fecha + ')'\n  : cfg.negocio + ': ' + total + (total === 1 ? ' cita' : ' citas') + ' hoy, ' + fecha;\n\nconst texto = total === 0\n  ? 'Buenos días. Hoy ' + fecha + ' no tienes citas en el calendario.'\n  : 'Buenos días. Esto es lo que tienes hoy, ' + fecha + ':\\n\\n' +\n    lineas.map(l => l.hora + '  ' + l.titulo + (l.extra ? ' - ' + l.extra : '') + l.aviso).join('\\n') +\n    (solapes ? '\\n\\nOjo: hay ' + solapes + (solapes === 1 ? ' cita que se solapa' : ' citas que se solapan') + ' con otra.' : '') +\n    '\\n\\nQue tengas un buen día.';\n\nconst html = total === 0\n  ? '<p>Buenos días. Hoy <b>' + esc(fecha) + '</b> no tienes citas en el calendario.</p>'\n  : '<p>Buenos días. Esto es lo que tienes hoy, <b>' + esc(fecha) + '</b>:</p><table cellpadding=\"6\" style=\"border-collapse:collapse\">' +\n    lineas.map(l => '<tr><td style=\"border-bottom:1px solid #ddd;white-space:nowrap\"><b>' + esc(l.hora) + '</b></td>' +\n      '<td style=\"border-bottom:1px solid #ddd\">' + esc(l.titulo) + (l.extra ? '<br><small>' + esc(l.extra) + '</small>' : '') +\n      (l.aviso ? ' <b style=\"color:#b45309\">' + esc(l.aviso) + '</b>' : '') + '</td></tr>').join('') +\n    '</table>' + (solapes ? '<p><b>Ojo:</b> hay ' + solapes + ' solape(s) en la agenda.</p>' : '') + '<p>Que tengas un buen día.</p>';\n\nreturn [{ json: { asunto, texto, html, total, solapes } }];"
+      },
+      "id": "58b8237b-20e3-54e3-8288-f7bbe98f8189",
+      "name": "Montar resumen del día",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $('Configuración').first().json.emailRemitente }}",
+        "toEmail": "={{ $('Configuración').first().json.emailAviso }}",
+        "subject": "={{ $json.asunto }}",
+        "emailFormat": "both",
+        "text": "={{ $json.texto }}",
+        "html": "={{ $json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "de6ec7ea-c703-5817-af44-63104c123628",
+      "name": "Enviar resumen por email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        960,
+        200
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Registro mínimo de la ejecución: se ve en el historial de ejecuciones de n8n.\nconst elementos = $input.all();\nreturn [{ json: {\n  workflow: $workflow.name,\n  version: '1.0',\n  hora: $now.toISO(),\n  ejecucion: $execution.id,\n  estado: 'ok',\n  elementos: elementos.length\n} }];"
+      },
+      "id": "cb7bf412-e6f8-5ee9-86f1-e08a6a7a7bf8",
+      "name": "Registrar resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $('Configuración').first().json.emailRemitente }}",
+        "toEmail": "={{ $('Configuración').first().json.emailAviso }}",
+        "subject": "=Fallo en la automatización: {{ $workflow.name }}",
+        "emailFormat": "text",
+        "text": "=Ha fallado un paso de la automatización \"{{ $workflow.name }}\".\n\nMotivo: {{ $json.error?.message || (typeof $json.error === 'string' ? $json.error : '') || 'sin detalle (mira la ejecución)' }}\nEjecución: {{ $('Configuración').first().json.urlN8n }}/workflow/{{ $workflow.id }}/executions/{{ $execution.id }}\n\nQué hacer: abre la ejecución, mira qué nodo está en rojo y corrige la credencial o el dato que falte.\nNo se reintenta el envío automáticamente para no duplicar mensajes a tus clientes.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "c98dbed4-9538-535f-b21b-3aa80bd6a797",
+      "name": "Avisar al dueño del fallo",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        960,
+        520
+      ],
+      "notes": "Un único aviso por ejecución, aunque fallen varios elementos. Cambia el correo de aviso en el nodo Configuración.",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "Fallo ya avisado al dueño: revisa la ejecución."
+      },
+      "id": "137e7d28-9300-55b6-8465-5bb5fbce388b",
+      "name": "Marcar ejecución como fallida",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1220,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Cómo funciona\nCada mañana (7:30, de lunes a sábado) te llega un email con las citas del día ordenadas por hora, con aviso si dos se solapan. Los eventos de todo el día salen arriba y las citas canceladas se ignoran. Si no hay citas, te lo dice igualmente, así sabes que la automatización sigue viva. No escribe a ningún cliente: el resumen solo te llega a ti.\n\n### Configuración\n1. En **Configuración** pon el nombre del negocio y tus correos.\n2. Crea las credenciales de **Google Calendar** (OAuth2) y **SMTP** (con Gmail, usa una contraseña de aplicación).\n3. En **Leer citas de hoy** pon el ID de tu calendario (el del principal es tu dirección de Gmail).\n4. Pulsa **Probar flujo**, revisa el email y activa el flujo.\n\n### Personalización\nCambia la hora en el primer nodo. Puedes añadir datos al resumen editando el nodo **Montar resumen del día**. Los textos del calendario se limpian antes de meterlos en el email.",
+        "height": 560,
+        "width": 560,
+        "color": 1
+      },
+      "id": "aab9e3a2-6734-5992-a68e-8f1ad4571137",
+      "name": "Nota general: cómo funciona y cómo configurarla",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -720,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 1. Disparador y datos\nA las 7:30, de lunes a sábado. Aquí pones el nombre y los correos.",
+        "height": 300,
+        "width": 430,
+        "color": 7
+      },
+      "id": "af8d57b0-1a61-5196-828e-d13f3f2c220c",
+      "name": "Nota: disparador y configuración",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -30,
+        70
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Citas de hoy\nLee el calendario, ordena y avisa de solapes. Sin citas, lo dice igualmente.",
+        "height": 300,
+        "width": 430,
+        "color": 7
+      },
+      "id": "745eec5b-744a-5c67-afec-66ceefd513d0",
+      "name": "Nota: citas",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        450,
+        70
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Enviar\nEmail con la agenda del día para ti.",
+        "height": 300,
+        "width": 430,
+        "color": 7
+      },
+      "id": "24678710-2b13-5212-b7ca-1521833e2495",
+      "name": "Nota: enviar",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        930,
+        70
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Si algo falla\nEmail con el motivo y el enlace a la ejecución.",
+        "height": 300,
+        "width": 450,
+        "color": 7
+      },
+      "id": "46485e7a-07d5-586b-8be1-fae17bec7044",
+      "name": "Nota: fallos",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        930,
+        390
+      ]
+    }
+  ],
+  "connections": {
+    "Cada mañana, de lunes a sábado": {
+      "main": [
+        [
+          {
+            "node": "Configuración",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuración": {
+      "main": [
+        [
+          {
+            "node": "Leer citas de hoy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer citas de hoy": {
+      "main": [
+        [
+          {
+            "node": "Montar resumen del día",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar al dueño del fallo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar resumen del día": {
+      "main": [
+        [
+          {
+            "node": "Enviar resumen por email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar resumen por email": {
+      "main": [
+        [
+          {
+            "node": "Registrar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar al dueño del fallo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar al dueño del fallo": {
+      "main": [
+        [
+          {
+            "node": "Marcar ejecución como fallida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Madrid",
+    "executionTimeout": 300,
+    "saveManualExecutions": true
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

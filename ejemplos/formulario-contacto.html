@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <title>Formulario de contacto (ejemplo)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+  <!--
+    Ejemplo para la plantilla 03 (lead de formulario web).
+    Cambia WEBHOOK_URL por la URL de producción de tu nodo "Formulario web recibido".
+    La web desde la que se envía debe coincidir con "Allowed Origins" del nodo.
+  -->
+  <form id="contacto" novalidate>
+    <label>Nombre <input name="nombre" required></label><br>
+    <label>Email <input name="email" type="email"></label><br>
+    <label>Teléfono <input name="telefono" type="tel"></label><br>
+    <label>Servicio
+      <select name="servicio">
+        <option>Cita</option>
+        <option>Presupuesto</option>
+        <option>Otro</option>
+      </select>
+    </label><br>
+    <label>Mensaje <textarea name="mensaje" maxlength="1000"></textarea></label><br>
+
+    <!-- Campo trampa: oculto para personas, los bots suelen rellenarlo -->
+    <div style="position:absolute;left:-9999px" aria-hidden="true">
+      <label>No rellenar <input name="sitio_web" tabindex="-1" autocomplete="off"></label>
+    </div>
+
+    <label><input type="checkbox" name="acepta" required>
+      He leído y acepto la <a href="/privacidad">política de privacidad</a></label><br>
+    <button type="submit">Enviar</button>
+    <p id="estado" role="status"></p>
+  </form>
+
+  <script>
+    const WEBHOOK_URL = 'https://TU-N8N.ejemplo.com/webhook/lead-web-CAMBIA-ESTE-TEXTO-por-uno-largo';
+    document.getElementById('contacto').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const estado = document.getElementById('estado');
+      const datos = Object.fromEntries(new FormData(f).entries());
+      datos.acepta = f.acepta.checked;
+      try {
+        const r = await fetch(WEBHOOK_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(datos)
+        });
+        const j = await r.json().catch(() => ({}));
+        if (r.ok) { estado.textContent = 'Recibido. Te contestamos enseguida.'; f.reset(); }
+        else if (r.status === 422) { estado.textContent = (j.errores || []).join(' '); }
+        else { estado.textContent = 'No hemos podido enviarlo. Llámanos o inténtalo más tarde.'; }
+      } catch (err) {
+        estado.textContent = 'No hemos podido enviarlo. Llámanos o inténtalo más tarde.';
+      }
+    });
+  </script>
+</body>
+</html>

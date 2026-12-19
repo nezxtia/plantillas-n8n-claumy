@@ -1,0 +1,652 @@
+{
+  "name": "Pedir reseña de Google tras la visita (Google Sheets) v1.0",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 5 10-20 * * 1-6"
+            }
+          ]
+        }
+      },
+      "id": "cc5596d6-f751-582c-b803-4d200cc61df0",
+      "name": "De lunes a sábado, de 10 a 20 h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "5058ba44-4b17-567e-a312-714dfe9386d6",
+              "name": "negocio",
+              "value": "Mi Negocio",
+              "type": "string"
+            },
+            {
+              "id": "604fc4d2-3630-5cd9-8feb-70402ebee19d",
+              "name": "enlaceResena",
+              "value": "https://g.page/r/ENLACE-DE-EJEMPLO/review",
+              "type": "string"
+            },
+            {
+              "id": "ae31f994-ee3e-552c-91e9-edfccce7703f",
+              "name": "emailRemitente",
+              "value": "hola@ejemplo.com",
+              "type": "string"
+            },
+            {
+              "id": "c33eb276-8b61-5d89-88be-90f5d38d0c86",
+              "name": "emailAviso",
+              "value": "dueno@ejemplo.com",
+              "type": "string"
+            },
+            {
+              "id": "bd21a64c-6df7-5d2a-9c90-619df0310d6c",
+              "name": "urlN8n",
+              "value": "https://tu-n8n.ejemplo.com",
+              "type": "string"
+            },
+            {
+              "id": "36f2a9b3-9335-5c58-9434-9c7df56a9f47",
+              "name": "maxEnviosPorEjecucion",
+              "value": 20,
+              "type": "number"
+            },
+            {
+              "id": "01cc6c77-48ed-5670-9552-a4b51bfbc083",
+              "name": "usarWhatsApp",
+              "value": "no",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "825d675a-e734-56ac-be22-87112ee7e3e2",
+      "name": "Configuración",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGA_AQUI_EL_ID_DE_TU_HOJA",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Clientes",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "2b9cb052-872f-5f0b-adb3-59fc2c30684e",
+      "name": "Leer clientes de la hoja",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        480,
+        200
+      ],
+      "alwaysOutputData": false,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Selecciona las filas con visita hecha y reseña todavía no pedida.\n// Respeta la columna NoMolestar y un tope de envíos por ejecución.\nconst cfg = $('Configuración').first().json;\nconst limite = Number(cfg.maxEnviosPorEjecucion) || 20;\nconst usaWhatsApp = String(cfg.usarWhatsApp || 'no').toLowerCase() === 'si';\nconst afirmativo = v => ['si', 'sí', 's', 'x', 'ok', '1', 'yes', 'y'].includes(String(v || '').trim().toLowerCase());\nconst emailValido = e => /^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(e);\n\nfunction telefono(t) {\n  let d = String(t || '').replace(/[^\\d+]/g, '');\n  if (d.startsWith('+')) d = d.slice(1);\n  else if (d.startsWith('00')) d = d.slice(2);\n  else if (/^[6789]\\d{8}$/.test(d)) d = '34' + d;\n  return /^\\d{10,15}$/.test(d) ? d : '';\n}\n\nconst salida = [];\nlet sinCanal = 0;\nfor (const item of $input.all()) {\n  const r = item.json;\n  if (!r || !afirmativo(r.Atendido)) continue;\n  if (String(r.ResenaPedida || '').trim() !== '') continue;   // ya pedida (o marcada con ERROR)\n  if (afirmativo(r.NoMolestar)) continue;                       // pidió no recibir mensajes\n  const email = String(r.Email || '').trim().toLowerCase();\n  const tel = telefono(r.Telefono);\n  let canal = null;\n  if (emailValido(email)) canal = 'email';\n  else if (usaWhatsApp && tel) canal = 'whatsapp';\n  if (!canal) { sinCanal++; continue; }\n  salida.push({ json: {\n    row_number: r.row_number,\n    nombre: String(r.Nombre || '').split(' ')[0].slice(0, 60),\n    email: canal === 'email' ? email : '',\n    telefono: tel,\n    canal\n  } });\n  if (salida.length >= limite) break;\n}\nreturn salida;"
+      },
+      "id": "47e1368d-d145-5710-82a3-0f4bc28f7cd3",
+      "name": "Filtrar pendientes de reseña",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGA_AQUI_EL_ID_DE_TU_HOJA",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Clientes",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "ResenaPedida": "={{ $now.toFormat('yyyy-MM-dd HH:mm') }}"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsed": true,
+              "readOnly": true,
+              "removed": false
+            },
+            {
+              "id": "ResenaPedida",
+              "displayName": "ResenaPedida",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "a67a0c6a-0322-5820-bf1f-ed94216a241e",
+      "name": "Marcar fila como pedida",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        960,
+        200
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "66c91791-2a4a-500d-878c-937a8c42beeb",
+              "leftValue": "={{ $('Filtrar pendientes de reseña').item.json.canal }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "email"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "fc235bf9-53a9-5222-8901-b375b1f7e1bf",
+      "name": "¿Canal email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1200,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $('Configuración').first().json.emailRemitente }}",
+        "toEmail": "={{ $('Filtrar pendientes de reseña').item.json.email }}",
+        "subject": "={{ $('Configuración').first().json.negocio }}: ¿nos echas una mano con una reseña?",
+        "emailFormat": "text",
+        "text": "=Hola{{ $('Filtrar pendientes de reseña').item.json.nombre ? ' ' + $('Filtrar pendientes de reseña').item.json.nombre : '' }},\n\nGracias por venir a {{ $('Configuración').first().json.negocio }}. Si te ha gustado cómo te hemos atendido, nos ayudaría mucho que dejaras tu opinión en Google (son 30 segundos):\n\n{{ $('Configuración').first().json.enlaceResena }}\n\nSi algo no ha ido bien, respóndenos a este correo y lo arreglamos.\n\nUn saludo,\n{{ $('Configuración').first().json.negocio }}\n\nSi prefieres no recibir más mensajes nuestros, responde con la palabra BAJA.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "f3744205-47ad-54e4-836c-edb75171e611",
+      "name": "Enviar petición de reseña por email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1440,
+        120
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "sendTemplate",
+        "phoneNumberId": "",
+        "recipientPhoneNumber": "={{ $('Filtrar pendientes de reseña').item.json.telefono }}",
+        "template": "pedir_resena|es",
+        "components": {
+          "component": [
+            {
+              "type": "body",
+              "bodyParameters": {
+                "parameter": [
+                  {
+                    "type": "text",
+                    "text": "={{ $('Filtrar pendientes de reseña').item.json.nombre || 'cliente' }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ $('Configuración').first().json.negocio }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ $('Configuración').first().json.enlaceResena }}"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "id": "64372541-bb40-5482-9993-89fbf9529f2c",
+      "name": "WhatsApp: petición de reseña",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        340
+      ],
+      "disabled": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGA_AQUI_EL_ID_DE_TU_HOJA",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Clientes",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "row_number": "={{ $('Filtrar pendientes de reseña').item.json.row_number }}",
+            "ResenaPedida": "ERROR"
+          },
+          "matchingColumns": [
+            "row_number"
+          ],
+          "schema": [
+            {
+              "id": "row_number",
+              "displayName": "row_number",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsed": true,
+              "readOnly": true,
+              "removed": false
+            },
+            {
+              "id": "ResenaPedida",
+              "displayName": "ResenaPedida",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "89268ea7-85ea-5992-96bc-49fef1e1cc18",
+      "name": "Marcar fila como ERROR",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1700,
+        600
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Registro mínimo de la ejecución: se ve en el historial de ejecuciones de n8n.\nconst elementos = $input.all();\nreturn [{ json: {\n  workflow: $workflow.name,\n  version: '1.0',\n  hora: $now.toISO(),\n  ejecucion: $execution.id,\n  estado: 'ok',\n  elementos: elementos.length\n} }];"
+      },
+      "id": "7a1bdd14-0e09-5295-af16-1becb4b8d0a2",
+      "name": "Registrar resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1700,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $('Configuración').first().json.emailRemitente }}",
+        "toEmail": "={{ $('Configuración').first().json.emailAviso }}",
+        "subject": "=Fallo en la automatización: {{ $workflow.name }}",
+        "emailFormat": "text",
+        "text": "=Ha fallado un paso de la automatización \"{{ $workflow.name }}\".\n\nMotivo: {{ $json.error?.message || (typeof $json.error === 'string' ? $json.error : '') || 'sin detalle (mira la ejecución)' }}\nEjecución: {{ $('Configuración').first().json.urlN8n }}/workflow/{{ $workflow.id }}/executions/{{ $execution.id }}\n\nQué hacer: abre la ejecución, mira qué nodo está en rojo y corrige la credencial o el dato que falte.\nNo se reintenta el envío automáticamente para no duplicar mensajes a tus clientes.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "549b074b-5278-5557-acda-a445abdead93",
+      "name": "Avisar al dueño del fallo",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1960,
+        600
+      ],
+      "notes": "Un único aviso por ejecución, aunque fallen varios elementos. Cambia el correo de aviso en el nodo Configuración.",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "Fallo ya avisado al dueño: revisa la ejecución."
+      },
+      "id": "b16b3cb9-4c26-5374-8764-1c3a170efed0",
+      "name": "Marcar ejecución como fallida",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        2220,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Cómo funciona\nCada hora (de 10 a 20 h, de lunes a sábado) lee una hoja de Google Sheets y pide la reseña de Google a los clientes marcados como atendidos. Antes de enviar marca la fila, así nadie recibe dos peticiones. Respeta la columna NoMolestar y envía como máximo 20 mensajes por ejecución. Si un envío falla, la fila queda marcada ERROR y te llega un aviso.\n\n### Configuración\n1. Crea una hoja con las columnas `Nombre`, `Email`, `Telefono`, `Atendido`, `ResenaPedida` y `NoMolestar`.\n2. Quien atiende escribe SI en `Atendido` al terminar la visita.\n3. En **Configuración** pon el nombre del negocio, tu enlace de reseña de Google y tus correos.\n4. Pega el ID de la hoja en los tres nodos de Google Sheets y elige la pestaña.\n5. Crea las credenciales de **Google Sheets** y **SMTP**, prueba con una fila tuya y activa el flujo.\n\n### Personalización\nCambia el texto del email o el límite de envíos. Pide la reseña a todos, no solo a los contentes: Google lo prohíbe. WhatsApp viene apagado (mira el aviso rojo).",
+        "height": 560,
+        "width": 560,
+        "color": 1
+      },
+      "id": "42451b7e-db5c-50e2-9dd5-fbba1b9bc835",
+      "name": "Nota general: cómo funciona y cómo configurarla",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -720,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 1. Disparador y datos\nCada hora de 10 a 20 h. Aquí pones tu enlace de reseña y tus correos.",
+        "height": 300,
+        "width": 430,
+        "color": 7
+      },
+      "id": "ca97675d-f4c8-5f23-9e06-9d9fd2147df9",
+      "name": "Nota: disparador y configuración",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -30,
+        70
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Leer la hoja\nSolo pasan los atendidos sin reseña pedida y sin NoMolestar.",
+        "height": 300,
+        "width": 430,
+        "color": 7
+      },
+      "id": "18d566aa-f2ba-537e-93a0-240cbc7c74e1",
+      "name": "Nota: leer hoja",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        450,
+        70
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Marcar y enviar\nPrimero se marca la fila y después se envía: nunca dos veces.",
+        "height": 520,
+        "width": 670,
+        "color": 7
+      },
+      "id": "69a5bc9b-745b-5325-b178-581d04f8a240",
+      "name": "Nota: enviar",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        930,
+        -10
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Apagado\nNecesita plantilla de Meta, credencial y usarWhatsApp = si.",
+        "height": 270,
+        "width": 230,
+        "color": 3
+      },
+      "id": "859dc947-fab7-51fc-bf08-6af409da8e92",
+      "name": "Aviso: whatsapp",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1380,
+        230
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Si algo falla\nLa fila queda en ERROR (bórralo para reintentar) y te llega un email.",
+        "height": 300,
+        "width": 710,
+        "color": 7
+      },
+      "id": "fa635e37-1e86-51be-8146-d5dd8d87e84d",
+      "name": "Nota: fallos",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1670,
+        470
+      ]
+    }
+  ],
+  "connections": {
+    "De lunes a sábado, de 10 a 20 h": {
+      "main": [
+        [
+          {
+            "node": "Configuración",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuración": {
+      "main": [
+        [
+          {
+            "node": "Leer clientes de la hoja",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer clientes de la hoja": {
+      "main": [
+        [
+          {
+            "node": "Filtrar pendientes de reseña",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar al dueño del fallo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filtrar pendientes de reseña": {
+      "main": [
+        [
+          {
+            "node": "Marcar fila como pedida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar fila como pedida": {
+      "main": [
+        [
+          {
+            "node": "¿Canal email?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar al dueño del fallo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Canal email?": {
+      "main": [
+        [
+          {
+            "node": "Enviar petición de reseña por email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "WhatsApp: petición de reseña",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar petición de reseña por email": {
+      "main": [
+        [
+          {
+            "node": "Registrar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Marcar fila como ERROR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp: petición de reseña": {
+      "main": [
+        [
+          {
+            "node": "Registrar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Marcar fila como ERROR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marcar fila como ERROR": {
+      "main": [
+        [
+          {
+            "node": "Avisar al dueño del fallo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar al dueño del fallo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar al dueño del fallo": {
+      "main": [
+        [
+          {
+            "node": "Marcar ejecución como fallida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Madrid",
+    "executionTimeout": 300,
+    "saveManualExecutions": true
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
