@@ -107,6 +107,8 @@ flowchart LR
 
 Necesita la **API de WhatsApp Business Cloud** de Meta (no vale la app normal de WhatsApp Business). Meta cobra por mensaje según categoría y país; mira [sus tarifas](https://developers.facebook.com/docs/whatsapp/pricing) antes de empezar.
 
+¿Usas la app de WhatsApp Business en el móvil? No necesitas esta plantilla: la app ya trae un mensaje de ausencia. En [esta guía](https://claumy.com/blog/mensaje-ausencia-whatsapp-business-navidad) está cómo programarlo para las fiestas, con cinco textos para copiar.
+
 ## 5. Resumen diario de citas
 
 Cada mañana (7:30, de lunes a sábado) te llega un email con las citas del día ordenadas por hora, con aviso si dos se solapan. Si no hay citas, te lo dice igualmente, así sabes que la automatización sigue viva.
@@ -134,6 +136,10 @@ No se ha probado contra los servicios reales de Google ni de Meta (no hay creden
 ## Privacidad
 
 Estas plantillas manejan datos personales de tus clientes (nombre, email, teléfono). Eres el responsable del tratamiento: informa de ello en tu política de privacidad, pide consentimiento donde haga falta y ofrece una forma de darse de baja. Las plantillas incluyen una casilla de privacidad (3), una columna `NoMolestar` (2) y un texto de baja en el email de reseña.
+
+## Quién las hace
+
+[Claumy Agency](https://claumy.com), automatización e IA para pequeños negocios en Barcelona y el Baix Llobregat. Si lo que te falta es que te vean, con KICHO hacemos también [vídeo y web para negocios locales](https://claumyagency.com).
 
 ## Licencia
 
