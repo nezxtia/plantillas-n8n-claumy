@@ -105,7 +105,7 @@ flowchart LR
   E -. error .-> X[Avisar al dueño del fallo] --> S[Marcar ejecución como fallida]
 ```
 
-Necesita la **API de WhatsApp Business Cloud** de Meta (no vale la app normal de WhatsApp Business). Meta cobra por mensaje según categoría y país; mira [sus tarifas](https://developers.facebook.com/docs/whatsapp/pricing) antes de empezar.
+Necesita la **API de WhatsApp Business Cloud** de Meta (no vale la app normal de WhatsApp Business). Desde el 1 de octubre de 2026, cada número tiene 1.000 respuestas gratis al mes y Meta cobra a partir de la 1.001; los avisos de esta plantilla cuentan como respuestas. Pon un método de pago en tu cuenta de Meta: sin él, las que pasen de 1.000 no se entregan. Lo explicamos con un ejemplo en [esta guía de la API de WhatsApp](https://claumy.com/blog/api-oficial-whatsapp-business-pymes), y las tarifas al día están en [la página de Meta](https://developers.facebook.com/docs/whatsapp/pricing).
 
 ¿Usas la app de WhatsApp Business en el móvil? No necesitas esta plantilla: la app ya trae un mensaje de ausencia. En [esta guía](https://claumy.com/blog/mensaje-ausencia-whatsapp-business-navidad) está cómo programarlo para las fiestas, con cinco textos para copiar.
 
