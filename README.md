@@ -24,6 +24,15 @@ Hechas y probadas con n8n 2.21. Si usas una versión anterior a la 2.x, algún n
 
 Por línea de comandos (`n8n import:workflow`) el archivo necesita un campo `id`; la importación desde la interfaz no.
 
+## Dónde ejecutarlas y qué cuesta
+
+Las plantillas son gratis; n8n puede ser gratis o de pago según dónde lo pongas:
+
+- **En la nube de n8n:** desde 20 € al mes con pago anual (precio de diciembre de 2026). No te ocupas del servidor.
+- **En tu propio servidor:** la edición Community no paga licencia. Pagas el servidor y alguien tiene que mantenerlo.
+
+Con pocas tareas al mes puede salirte mejor otra herramienta. Aquí comparamos [los precios de n8n, Make y Zapier](https://claumy.com/blog/n8n-vs-make-vs-zapier), y aquí explicamos [qué es n8n](https://claumy.com/blog/que-es-n8n) desde cero.
+
 ## Cómo están hechas
 
 Todas siguen el mismo esqueleto, para que sean fáciles de entender y de cambiar:
