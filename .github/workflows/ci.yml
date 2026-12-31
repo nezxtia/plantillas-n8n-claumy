@@ -1,0 +1,20 @@
+name: Revisar plantillas
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: nezxtia/n8n-workflow-check@9c4a0c08cb80c967c52dab2e824068cf35bfb812
+        with:
+          path: plantillas

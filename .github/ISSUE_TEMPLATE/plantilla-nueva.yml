@@ -1,0 +1,33 @@
+name: Proponer una plantilla / Suggest a template
+description: Una automatización que le ahorraría trabajo a un pequeño negocio.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Qué tarea resuelve y a qué negocio / Which task, for which business
+      placeholder: Un taller avisa al cliente cuando su coche está listo.
+    validations:
+      required: true
+  - type: textarea
+    id: flujo
+    attributes:
+      label: Cómo funcionaría / How it would work
+      description: Qué lo pone en marcha, qué hace y a quién avisa.
+    validations:
+      required: true
+  - type: input
+    id: servicios
+    attributes:
+      label: Servicios que usa / Services
+      placeholder: Google Sheets, SMTP
+  - type: dropdown
+    id: aportar
+    attributes:
+      label: ¿Quieres hacerla tú? / Would you like to build it?
+      options:
+        - Sí, ya la tengo / Yes, I already have it
+        - Sí, con algo de ayuda / Yes, with some help
+        - No, solo propongo la idea / No, just the idea
+    validations:
+      required: true

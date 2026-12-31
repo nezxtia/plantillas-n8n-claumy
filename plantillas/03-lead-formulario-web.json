@@ -1,0 +1,616 @@
+{
+  "name": "Lead de formulario web a Google Sheets con aviso al dueño v1.0",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-web-CAMBIA-ESTE-TEXTO-por-uno-largo",
+        "authentication": "none",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "https://www.ejemplo.com"
+        }
+      },
+      "id": "1ce594b4-400c-533c-8727-62086dadccd9",
+      "name": "Formulario web recibido",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        240
+      ],
+      "webhookId": "343ae29e-4203-53e9-bdfb-69c29f7f9093"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "8c9c94f6-1b25-56a8-938a-0547b92299f8",
+              "name": "negocio",
+              "value": "Mi Negocio",
+              "type": "string"
+            },
+            {
+              "id": "df7429f3-684b-5a23-a4bf-4f6994feba35",
+              "name": "emailRemitente",
+              "value": "avisos@ejemplo.com",
+              "type": "string"
+            },
+            {
+              "id": "915f7e02-e97c-53ed-bfcf-cd3c99a31188",
+              "name": "emailAviso",
+              "value": "dueno@ejemplo.com",
+              "type": "string"
+            },
+            {
+              "id": "39244711-49a8-5972-80e7-d283a7980f23",
+              "name": "urlHoja",
+              "value": "https://docs.google.com/spreadsheets/d/PEGA_AQUI_EL_ID/edit",
+              "type": "string"
+            },
+            {
+              "id": "91384cca-c1e9-53f6-92dc-6ac5f7ddbbe6",
+              "name": "urlN8n",
+              "value": "https://tu-n8n.ejemplo.com",
+              "type": "string"
+            },
+            {
+              "id": "969000e2-5078-5ac8-a820-177704872da5",
+              "name": "zona",
+              "value": "Europe/Madrid",
+              "type": "string"
+            },
+            {
+              "id": "77bb6d74-5815-5b75-b8c2-c22092772348",
+              "name": "campoTrampa",
+              "value": "sitio_web",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "90d40ddf-db3f-5013-96a2-9d456a644ce9",
+      "name": "Configuración",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Valida y limpia lo que llega del formulario. Nunca se fía de los datos de entrada.\nconst cfg = $('Configuración').first().json;\nconst entrada = $input.first().json;\nconst b = (entrada && entrada.body) || {};\n\nconst limpiar = (v, max) => String(v == null ? '' : v).replace(/[\\r\\n\\t]+/g, ' ').trim().slice(0, max);\n// Evita que una hoja de cálculo interprete el texto como fórmula (=, +, -, @)\nconst seguro = s => (/^[=+\\-@]/.test(s) ? \"'\" + s : s);\n\nconst nombre = limpiar(b.nombre, 100);\nconst email = limpiar(b.email, 150).toLowerCase();\nconst telefono = limpiar(b.telefono, 30);\nconst servicio = limpiar(b.servicio, 100);\nconst mensaje = String(b.mensaje == null ? '' : b.mensaje).replace(/\\r/g, '').trim().slice(0, 1000);\nconst acepta = [true, 'true', 'on', 'si', 'sí', '1', 1, 'yes'].includes(\n  typeof b.acepta === 'string' ? b.acepta.toLowerCase() : b.acepta\n);\nconst trampa = limpiar(b[cfg.campoTrampa || 'sitio_web'], 200); // campo oculto: solo lo rellenan los bots\n\nconst errores = [];\nif (nombre.length < 2) errores.push('Falta el nombre.');\nconst emailOk = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email);\nconst digitos = telefono.replace(/\\D/g, '');\nconst telOk = digitos.length >= 9 && digitos.length <= 15;\nif (!emailOk && !telOk) errores.push('Indica un email o un teléfono válido para poder contactarte.');\nif (!acepta) errores.push('Debes aceptar la política de privacidad.');\n\nlet estado = 'ok';\nif (trampa !== '') estado = 'spam';               // respondemos 200 y no hacemos nada\nelse if (errores.length) estado = 'invalido';\n\n// Idempotencia: el mismo contacto en 24 h no se guarda ni se avisa dos veces\nconst memoria = $getWorkflowStaticData('global');\nmemoria.recientes = memoria.recientes || {};\nconst ahora = Date.now();\nfor (const [k, t] of Object.entries(memoria.recientes)) {\n  if (ahora - t > 24 * 3600 * 1000) delete memoria.recientes[k];\n}\nif (estado === 'ok') {\n  const clave = emailOk ? email : digitos;\n  if (memoria.recientes[clave]) estado = 'duplicado';\n  else memoria.recientes[clave] = ahora;\n}\n\nreturn [{ json: {\n  estado,\n  errores,\n  lead: {\n    Fecha: DateTime.now().setZone(cfg.zona || 'Europe/Madrid').toFormat('yyyy-MM-dd HH:mm'),\n    Nombre: seguro(nombre),\n    Email: emailOk ? seguro(email) : '',\n    Telefono: telOk ? seguro(telefono) : '',\n    Servicio: seguro(servicio),\n    Mensaje: seguro(mensaje),\n    Estado: 'Nuevo',\n    Origen: 'Formulario web'\n  }\n} }];"
+      },
+      "id": "6db0abde-797b-5f10-9ea7-c1c212e3e64a",
+      "name": "Validar y limpiar datos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "2b31a96b-d173-5419-89df-ca6daacd1093",
+              "leftValue": "={{ $json.estado }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "ok"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "634e0121-aebb-5729-8004-9acff4527739",
+      "name": "¿Lead correcto?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        720,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: $json.estado !== 'invalido', errores: $json.estado === 'invalido' ? $json.errores : [] } }}",
+        "options": {
+          "responseCode": "={{ $json.estado === 'invalido' ? 422 : 200 }}"
+        }
+      },
+      "id": "48dc5364-19f4-5576-ac9f-6e7604ddec55",
+      "name": "Responder: datos no válidos o ignorados",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        960,
+        -60
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "PEGA_AQUI_EL_ID_DE_TU_HOJA",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Fecha": "={{ $json.lead.Fecha }}",
+            "Nombre": "={{ $json.lead.Nombre }}",
+            "Email": "={{ $json.lead.Email }}",
+            "Telefono": "={{ $json.lead.Telefono }}",
+            "Servicio": "={{ $json.lead.Servicio }}",
+            "Mensaje": "={{ $json.lead.Mensaje }}",
+            "Estado": "={{ $json.lead.Estado }}",
+            "Origen": "={{ $json.lead.Origen }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Fecha",
+              "displayName": "Fecha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsed": true
+            },
+            {
+              "id": "Nombre",
+              "displayName": "Nombre",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsed": true
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsed": true
+            },
+            {
+              "id": "Telefono",
+              "displayName": "Telefono",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsed": true
+            },
+            {
+              "id": "Servicio",
+              "displayName": "Servicio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsed": true
+            },
+            {
+              "id": "Mensaje",
+              "displayName": "Mensaje",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsed": true
+            },
+            {
+              "id": "Estado",
+              "displayName": "Estado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsed": true
+            },
+            {
+              "id": "Origen",
+              "displayName": "Origen",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsed": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "cellFormat": "RAW"
+        }
+      },
+      "id": "ebbd4928-e590-5df7-b13e-1b200570f99b",
+      "name": "Guardar lead en Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        960,
+        300
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $('Configuración').first().json.emailRemitente }}",
+        "toEmail": "={{ $('Configuración').first().json.emailAviso }}",
+        "subject": "=Nuevo contacto web: {{ $('Validar y limpiar datos').item.json.lead.Nombre }}",
+        "emailFormat": "text",
+        "text": "=Ha llegado un contacto nuevo desde la web de {{ $('Configuración').first().json.negocio }}:\n\nNombre: {{ $('Validar y limpiar datos').item.json.lead.Nombre }}\nEmail: {{ $('Validar y limpiar datos').item.json.lead.Email || '-' }}\nTeléfono: {{ $('Validar y limpiar datos').item.json.lead.Telefono || '-' }}\nServicio: {{ $('Validar y limpiar datos').item.json.lead.Servicio || '-' }}\nMensaje: {{ $('Validar y limpiar datos').item.json.lead.Mensaje || '-' }}\n\nHoja de contactos: {{ $('Configuración').first().json.urlHoja }}\n\nResponde cuanto antes: el que contesta primero suele quedarse con el cliente.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "6020bf38-26f8-5ea4-8176-965ca08ad525",
+      "name": "Avisar al dueño del nuevo contacto",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1200,
+        300
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "14512e61-dd50-5e92-bf1d-571319f2f40d",
+      "name": "Responder: recibido",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1440,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Registro mínimo de la ejecución: se ve en el historial de ejecuciones de n8n.\nconst elementos = $input.all();\nreturn [{ json: {\n  workflow: $workflow.name,\n  version: '1.0',\n  hora: $now.toISO(),\n  ejecucion: $execution.id,\n  estado: 'ok',\n  elementos: elementos.length\n} }];"
+      },
+      "id": "18e475aa-b815-56e3-8808-88801886afee",
+      "name": "Registrar resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $('Configuración').first().json.emailRemitente }}",
+        "toEmail": "={{ $('Configuración').first().json.emailAviso }}",
+        "subject": "=URGENTE: contacto web NO guardado en la hoja",
+        "emailFormat": "text",
+        "text": "=No se ha podido guardar este contacto en la hoja de Google, pero no se pierde: aquí tienes los datos.\n\nNombre: {{ $('Validar y limpiar datos').item.json.lead.Nombre }}\nEmail: {{ $('Validar y limpiar datos').item.json.lead.Email || '-' }}\nTeléfono: {{ $('Validar y limpiar datos').item.json.lead.Telefono || '-' }}\nServicio: {{ $('Validar y limpiar datos').item.json.lead.Servicio || '-' }}\nMensaje: {{ $('Validar y limpiar datos').item.json.lead.Mensaje || '-' }}\n\nMotivo: {{ $json.error?.message || (typeof $json.error === 'string' ? $json.error : '') || 'sin detalle' }}\nEjecución: {{ $('Configuración').first().json.urlN8n }}/workflow/{{ $workflow.id }}/executions/{{ $execution.id }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "e7fd6180-05de-5057-8140-e2b689393947",
+      "name": "Avisar: lead sin guardar (con sus datos)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1200,
+        740
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "ead9e3c6-ff62-5a1b-806d-f014fae22f8c",
+      "name": "Responder: recibido (con incidencia interna)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1480,
+        660
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, errores: ['No hemos podido registrar tu mensaje. Inténtalo de nuevo o llámanos.'] } }}",
+        "options": {
+          "responseCode": 500
+        }
+      },
+      "id": "c53df1ff-dbb4-5d7d-8ac0-1f6c605f1d18",
+      "name": "Responder: error del servidor",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1480,
+        860
+      ]
+    },
+    {
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "El flujo ha fallado: revisa la ejecución. El lead no se pierde (está en la hoja o en el email de aviso)."
+      },
+      "id": "96255d49-96fb-5f6b-8694-95a6fa51b014",
+      "name": "Marcar ejecución como fallida",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1740,
+        760
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Cómo funciona\nUn webhook recibe el formulario de tu web, lo valida (nombre, email o teléfono y casilla de privacidad), ignora bots (campo trampa) y repetidos del mismo contacto en 24 h, guarda el lead en Google Sheets y te avisa por email. Responde 200 si todo va bien o 422 con los errores. Si no puede guardar en la hoja, te manda el lead por email para que no se pierda.\n\n### Configuración\n1. Crea una hoja con las columnas `Fecha`, `Nombre`, `Email`, `Telefono`, `Servicio`, `Mensaje`, `Estado` y `Origen`.\n2. En **Configuración** pon tus correos. Cambia el path del webhook por un texto largo e impredecible y pon tu web en *Allowed Origins*.\n3. Pega el ID de la hoja en **Guardar lead** y crea las credenciales de **Google Sheets** y **SMTP**.\n4. Haz que tu formulario envíe un POST con `nombre`, `email`, `telefono`, `servicio`, `mensaje`, `acepta` y un campo oculto `sitio_web` que quede vacío.\n5. Prueba con el evento de prueba de n8n y, al activar, usa la URL de producción.\n\n### Personalización\nAñade columnas o cambia el texto del aviso. Con mucho tráfico, pon delante Cloudflare Turnstile. La memoria anti-duplicados funciona con el flujo activo.",
+        "height": 560,
+        "width": 560,
+        "color": 1
+      },
+      "id": "5f0d104d-7f53-5bdc-9f05-42097d7bdbb2",
+      "name": "Nota general: cómo funciona y cómo configurarla",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -720,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 1. Recibir el formulario\nWebhook POST y datos propios del negocio.",
+        "height": 300,
+        "width": 430,
+        "color": 7
+      },
+      "id": "39724fd0-b1d5-5b08-82f8-95ed042e34f7",
+      "name": "Nota: recibir",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -30,
+        110
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Validar\nLimpia textos, exige lo obligatorio y descarta bots y duplicados.",
+        "height": 300,
+        "width": 430,
+        "color": 7
+      },
+      "id": "c6d3cc53-cca3-5bce-80fd-24171caedab2",
+      "name": "Nota: validar",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        450,
+        110
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Guardar y avisar\nGuarda en la hoja, te avisa por email y responde 200 al visitante.",
+        "height": 360,
+        "width": 910,
+        "color": 7
+      },
+      "id": "6a929256-71b9-5c5e-8305-1f05bf8332f8",
+      "name": "Nota: guardar",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        930,
+        110
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Si algo falla\nSi no se guarda, el lead te llega por email. Si falla todo, el visitante recibe un 500.",
+        "height": 500,
+        "width": 730,
+        "color": 7
+      },
+      "id": "21d5cae9-8d22-5ac7-8587-669f3c96a8da",
+      "name": "Nota: fallos",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1170,
+        530
+      ]
+    }
+  ],
+  "connections": {
+    "Formulario web recibido": {
+      "main": [
+        [
+          {
+            "node": "Configuración",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuración": {
+      "main": [
+        [
+          {
+            "node": "Validar y limpiar datos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar y limpiar datos": {
+      "main": [
+        [
+          {
+            "node": "¿Lead correcto?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Lead correcto?": {
+      "main": [
+        [
+          {
+            "node": "Guardar lead en Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder: datos no válidos o ignorados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar lead en Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Avisar al dueño del nuevo contacto",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar: lead sin guardar (con sus datos)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar al dueño del nuevo contacto": {
+      "main": [
+        [
+          {
+            "node": "Responder: recibido",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder: recibido (con incidencia interna)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Responder: recibido": {
+      "main": [
+        [
+          {
+            "node": "Registrar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar: lead sin guardar (con sus datos)": {
+      "main": [
+        [
+          {
+            "node": "Responder: recibido (con incidencia interna)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder: error del servidor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Responder: recibido (con incidencia interna)": {
+      "main": [
+        [
+          {
+            "node": "Marcar ejecución como fallida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Responder: error del servidor": {
+      "main": [
+        [
+          {
+            "node": "Marcar ejecución como fallida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Madrid",
+    "executionTimeout": 300,
+    "saveManualExecutions": true
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

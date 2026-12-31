@@ -1,0 +1,613 @@
+{
+  "name": "Recordatorio de cita 24 h antes (Google Calendar) v1.0",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "cbb6aebe-4ef8-5380-b0af-9491384d54ef",
+      "name": "Cada hora",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "01fc9ebb-943e-565b-946b-2ca963ae9c34",
+              "name": "negocio",
+              "value": "Mi Negocio",
+              "type": "string"
+            },
+            {
+              "id": "59a6c078-ee10-55bd-8eff-b917c341ff30",
+              "name": "telefonoNegocio",
+              "value": "600 000 000",
+              "type": "string"
+            },
+            {
+              "id": "9b1020b3-5078-5752-96d6-748b5f9541a9",
+              "name": "direccion",
+              "value": "Calle Ejemplo 1, Barcelona",
+              "type": "string"
+            },
+            {
+              "id": "12ff8489-77fb-5d5e-9d03-3f36335226b7",
+              "name": "emailRemitente",
+              "value": "citas@ejemplo.com",
+              "type": "string"
+            },
+            {
+              "id": "5098c83a-d747-55d3-b93b-853fbe099d29",
+              "name": "emailAviso",
+              "value": "dueno@ejemplo.com",
+              "type": "string"
+            },
+            {
+              "id": "a6ea745b-fc24-575f-894e-e340e6354cdb",
+              "name": "urlN8n",
+              "value": "https://tu-n8n.ejemplo.com",
+              "type": "string"
+            },
+            {
+              "id": "7b80d36d-d0d9-51a3-bc67-816b258f9333",
+              "name": "zona",
+              "value": "Europe/Madrid",
+              "type": "string"
+            },
+            {
+              "id": "fb61c36f-577d-50f4-b1fc-c7498a6001d4",
+              "name": "horasAntes",
+              "value": 24,
+              "type": "number"
+            },
+            {
+              "id": "adacaaa3-498f-53ca-9945-84472c589a9a",
+              "name": "incluirTitulo",
+              "value": "no",
+              "type": "string"
+            },
+            {
+              "id": "d6af8884-75f6-5c84-887e-3aad44618589",
+              "name": "usarWhatsApp",
+              "value": "no",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      },
+      "id": "68f6ed15-5543-558a-9ddd-44bf80b5b4ca",
+      "name": "Configuración",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "value": "tu-calendario@ejemplo.com",
+          "mode": "id"
+        },
+        "returnAll": true,
+        "timeMin": "={{ $now.plus({ hours: $('Configuración').first().json.horasAntes - 2 }).toISO() }}",
+        "timeMax": "={{ $now.plus({ hours: $('Configuración').first().json.horasAntes }).toISO() }}",
+        "options": {
+          "singleEvents": true,
+          "orderBy": "startTime"
+        }
+      },
+      "id": "8ca1db57-cec6-5ecb-a4ed-18a9204b193d",
+      "name": "Buscar citas de mañana",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        480,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepara los recordatorios: ignora citas canceladas o de todo el día, saca el contacto\n// del cliente y evita recordar dos veces la misma cita (memoria de 3 días).\nconst cfg = $('Configuración').first().json;\nconst zona = cfg.zona || 'Europe/Madrid';\nconst memoria = $getWorkflowStaticData('global');\nmemoria.recordados = memoria.recordados || {};\nconst ahora = Date.now();\nfor (const [clave, t] of Object.entries(memoria.recordados)) {\n  if (ahora - t > 3 * 24 * 3600 * 1000) delete memoria.recordados[clave];\n}\n\nfunction limpiarTelefono(texto) {\n  const m = String(texto || '').replace(/<[^>]*>/g, ' ')\n    .match(/(?:tel[eé]fono|tel|m[oó]vil|whatsapp|wasap)\\s*[:=\\-]?\\s*(\\+?\\d[\\d\\s.\\-]{7,16}\\d)/i);\n  if (!m) return '';\n  let d = m[1].replace(/[^\\d+]/g, '');\n  if (d.startsWith('+')) d = d.slice(1);\n  else if (d.startsWith('00')) d = d.slice(2);\n  else if (/^[6789]\\d{8}$/.test(d)) d = '34' + d; // móvil o fijo español sin prefijo\n  return /^\\d{10,15}$/.test(d) ? d : '';\n}\n\nconst salida = [];\nfor (const item of $input.all()) {\n  const ev = item.json;\n  if (!ev || !ev.id || ev.status === 'cancelled') continue;\n  const inicio = ev.start && ev.start.dateTime;\n  if (!inicio) continue; // evento de todo el día: no se recuerda\n  if (ev.organizer && ev.organizer.self === false) continue; // invitación de un tercero: no escribimos a sus invitados\n  const clave = ev.id + '|' + inicio;\n  if (memoria.recordados[clave]) continue; // ya recordada\n\n  const invitados = (ev.attendees || []).filter(a => a.email && !a.self && !a.resource && !a.organizer);\n  const emailBruto = invitados.length ? String(invitados[0].email).trim().toLowerCase() : '';\n  const email = /^[^\\s@,;<>]+@[^\\s@,;<>]+\\.[^\\s@,;<>]{2,}$/.test(emailBruto) ? emailBruto : '';\n  const nombre = invitados.length && invitados[0].displayName ? String(invitados[0].displayName).split(' ')[0] : '';\n  const telefono = limpiarTelefono(ev.description);\n  const dt = DateTime.fromISO(inicio, { zone: zona }).setLocale('es');\n\n  memoria.recordados[clave] = ahora; // se marca ANTES de enviar: como mucho un recordatorio por cita\n  salida.push({ json: {\n    eventId: ev.id,\n    titulo: String(ev.summary || 'tu cita').replace(/[\\r\\n]+/g, ' ').slice(0, 120),\n    nombre,\n    email,\n    telefono,\n    fecha: dt.toFormat(\"cccc d 'de' LLLL\"),\n    hora: dt.toFormat('HH:mm'),\n    inicio\n  } });\n}\nreturn salida;"
+      },
+      "id": "1ef5ba2d-bec9-5e41-96da-576b6a99b663",
+      "name": "Preparar recordatorios",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "3c896e19-9721-535c-89ac-6208f7e051b5",
+              "leftValue": "={{ $json.email }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d455f579-a583-5ba0-a74d-f12cc8853345",
+      "name": "¿Tiene email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        960,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $('Configuración').first().json.emailRemitente }}",
+        "toEmail": "={{ $json.email }}",
+        "subject": "=Recordatorio de tu cita en {{ $('Configuración').first().json.negocio }}: {{ $json.fecha }} a las {{ $json.hora }}",
+        "emailFormat": "text",
+        "text": "=Hola{{ $json.nombre ? ' ' + $json.nombre : '' }},\n\nTe recordamos tu cita en {{ $('Configuración').first().json.negocio }}{{ $('Configuración').first().json.incluirTitulo === 'si' ? ' (' + $json.titulo + ')' : '' }}:\n\n   {{ $json.fecha }} a las {{ $json.hora }}\n   {{ $('Configuración').first().json.direccion }}\n\nSi no puedes venir, avísanos cuanto antes respondiendo a este correo o llamando al {{ $('Configuración').first().json.telefonoNegocio }} y así damos tu hueco a otra persona.\n\nTe esperamos,\n{{ $('Configuración').first().json.negocio }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "c966710f-f1e4-5639-adb5-7a615babe71f",
+      "name": "Enviar recordatorio por email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1200,
+        120
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "37adf0e5-d51e-56b2-bb40-68a2f074e5b9",
+              "leftValue": "={{ $json.telefono }}",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "92976af4-4486-58f7-bd03-7bf2e6ae0fa5",
+              "leftValue": "={{ $('Configuración').first().json.usarWhatsApp }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "rightValue": "si"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "becc1cad-66e2-5146-a2b7-dfd583e24acd",
+      "name": "¿Teléfono y WhatsApp activado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1200,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendTemplate",
+        "phoneNumberId": "",
+        "recipientPhoneNumber": "={{ $json.telefono }}",
+        "template": "recordatorio_cita|es",
+        "components": {
+          "component": [
+            {
+              "type": "body",
+              "bodyParameters": {
+                "parameter": [
+                  {
+                    "type": "text",
+                    "text": "={{ $json.nombre || 'cliente' }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ $json.fecha }}"
+                  },
+                  {
+                    "type": "text",
+                    "text": "={{ $json.hora }}"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "id": "cac31908-c859-5ddf-89de-3fe77b5b3a7f",
+      "name": "WhatsApp: recordatorio",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        300
+      ],
+      "disabled": true,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $('Configuración').first().json.emailRemitente }}",
+        "toEmail": "={{ $('Configuración').first().json.emailAviso }}",
+        "subject": "=Cita sin contacto: {{ $json.fecha }} a las {{ $json.hora }}",
+        "emailFormat": "text",
+        "text": "=La cita «{{ $json.titulo }}» del {{ $json.fecha }} a las {{ $json.hora }} no tiene email del cliente (y el aviso por WhatsApp está desactivado o falta el teléfono), así que no se ha enviado recordatorio.\n{{ $json.telefono ? 'Teléfono detectado en la descripción: +' + $json.telefono + '\\n' : '' }}\nLlámale tú o añade su email como invitado en el evento la próxima vez.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "d9733192-5092-5a87-b6c9-2cdafa003ff6",
+      "name": "Avisar: cita sin canal de aviso",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1440,
+        480
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Registro mínimo de la ejecución: se ve en el historial de ejecuciones de n8n.\nconst elementos = $input.all();\nreturn [{ json: {\n  workflow: $workflow.name,\n  version: '1.0',\n  hora: $now.toISO(),\n  ejecucion: $execution.id,\n  estado: 'ok',\n  elementos: elementos.length\n} }];"
+      },
+      "id": "1ba10042-b63f-5962-912e-f3559d08be9a",
+      "name": "Registrar resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1700,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $('Configuración').first().json.emailRemitente }}",
+        "toEmail": "={{ $('Configuración').first().json.emailAviso }}",
+        "subject": "=Fallo en la automatización: {{ $workflow.name }}",
+        "emailFormat": "text",
+        "text": "=Ha fallado un paso de la automatización \"{{ $workflow.name }}\".\n\nMotivo: {{ $json.error?.message || (typeof $json.error === 'string' ? $json.error : '') || 'sin detalle (mira la ejecución)' }}\nEjecución: {{ $('Configuración').first().json.urlN8n }}/workflow/{{ $workflow.id }}/executions/{{ $execution.id }}\n\nQué hacer: abre la ejecución, mira qué nodo está en rojo y corrige la credencial o el dato que falte.\nNo se reintenta el envío automáticamente para no duplicar mensajes a tus clientes.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "00103ed0-d2f2-5d7f-bd7b-84782850c0f0",
+      "name": "Avisar al dueño del fallo",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1200,
+        820
+      ],
+      "notes": "Un único aviso por ejecución, aunque fallen varios elementos. Cambia el correo de aviso en el nodo Configuración.",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "errorType": "errorMessage",
+        "errorMessage": "Fallo ya avisado al dueño: revisa la ejecución."
+      },
+      "id": "2ccc744c-7121-5b6d-b39b-b215b4d4d332",
+      "name": "Marcar ejecución como fallida",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1460,
+        820
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Cómo funciona\nCada hora revisa tu Google Calendar y avisa por email (o WhatsApp) a los clientes que tienen cita dentro de unas 24 horas. Reconoce al cliente por el email de los invitados del evento o por «Teléfono: 600 000 000» en la descripción. Cada cita se recuerda una sola vez. Si una cita no tiene forma de contacto, te avisa a ti. Si algo falla, recibes un email con el enlace a la ejecución.\n\n### Configuración\n1. En **Configuración** pon el nombre del negocio, tu teléfono, la dirección y los correos (remitente y aviso de fallos).\n2. Crea las credenciales de **Google Calendar** (OAuth2) y **SMTP** (con Gmail, usa una contraseña de aplicación).\n3. En **Buscar citas de mañana** pon el ID de tu calendario (el del principal es tu dirección de Gmail).\n4. Añade el email del cliente como invitado de la cita.\n5. Pulsa **Probar flujo** con una cita que empiece dentro de unas 23 horas, revisa el email y activa el flujo.\n\n### Personalización\nCambia el texto del email en **Enviar recordatorio por email** o la antelación en `horasAntes`. Solo recuerda las citas que organizas tú. La memoria anti-duplicados funciona con el flujo activo, no en pruebas manuales. Para WhatsApp mira el aviso rojo.",
+        "height": 560,
+        "width": 560,
+        "color": 1
+      },
+      "id": "aa02011a-5f54-5c97-a84a-e1fd31f240e3",
+      "name": "Nota general: cómo funciona y cómo configurarla",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -720,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 1. Disparador y datos\nCada hora. Aquí cambias los datos del negocio y los textos.",
+        "height": 300,
+        "width": 430,
+        "color": 7
+      },
+      "id": "485ebbc6-e175-5648-9eab-2442705b5b24",
+      "name": "Nota: disparador y configuración",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -30,
+        70
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Citas de mañana\nLee el calendario, descarta canceladas y recuerda cada cita una sola vez.",
+        "height": 300,
+        "width": 430,
+        "color": 7
+      },
+      "id": "1fc8373e-7291-57b5-b4c7-507a897c5355",
+      "name": "Nota: leer citas",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        450,
+        70
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Avisar al cliente\nEmail si hay email. Si no, WhatsApp (apagado) o aviso al dueño.",
+        "height": 660,
+        "width": 670,
+        "color": 7
+      },
+      "id": "25ec7113-3fa0-5959-9399-b8d3c1dc054a",
+      "name": "Nota: avisar",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        930,
+        -10
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Apagado\nNecesita plantilla de Meta, credencial y usarWhatsApp = si.",
+        "height": 270,
+        "width": 230,
+        "color": 3
+      },
+      "id": "718cd0f0-1578-5bca-9da5-88697dfb82d3",
+      "name": "Aviso: whatsapp",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1380,
+        190
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Si algo falla\nEmail con el motivo y el enlace a la ejecución. No se reintenta el envío.",
+        "height": 300,
+        "width": 450,
+        "color": 7
+      },
+      "id": "b0d671f1-2d82-5c4f-a4d8-9cfa91f9d8cb",
+      "name": "Nota: fallos",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1170,
+        690
+      ]
+    }
+  ],
+  "connections": {
+    "Cada hora": {
+      "main": [
+        [
+          {
+            "node": "Configuración",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuración": {
+      "main": [
+        [
+          {
+            "node": "Buscar citas de mañana",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar citas de mañana": {
+      "main": [
+        [
+          {
+            "node": "Preparar recordatorios",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar al dueño del fallo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar recordatorios": {
+      "main": [
+        [
+          {
+            "node": "¿Tiene email?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Tiene email?": {
+      "main": [
+        [
+          {
+            "node": "Enviar recordatorio por email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "¿Teléfono y WhatsApp activado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar recordatorio por email": {
+      "main": [
+        [
+          {
+            "node": "Registrar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar al dueño del fallo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Teléfono y WhatsApp activado?": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp: recordatorio",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar: cita sin canal de aviso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp: recordatorio": {
+      "main": [
+        [
+          {
+            "node": "Registrar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar al dueño del fallo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar: cita sin canal de aviso": {
+      "main": [
+        [
+          {
+            "node": "Registrar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Avisar al dueño del fallo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar al dueño del fallo": {
+      "main": [
+        [
+          {
+            "node": "Marcar ejecución como fallida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Madrid",
+    "executionTimeout": 300,
+    "saveManualExecutions": true
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

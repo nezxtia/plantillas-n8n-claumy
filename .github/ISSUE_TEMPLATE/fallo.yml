@@ -1,0 +1,40 @@
+name: Fallo en una plantilla / Bug report
+description: Una plantilla no se importa, da error o no hace lo que dice el README.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        No pegues claves, credenciales ni datos de clientes. Usa valores inventados.
+        Do not paste keys, credentials or customer data. English is fine.
+  - type: dropdown
+    id: plantilla
+    attributes:
+      label: Plantilla / Template
+      options:
+        - 01 Recordatorio de cita 24 h antes
+        - 02 Pedir reseña de Google
+        - 03 Lead de formulario web
+        - 04 Respuesta fuera de horario (WhatsApp)
+        - 05 Resumen diario de citas
+        - Otra / Other
+    validations:
+      required: true
+  - type: textarea
+    id: que-pasa
+    attributes:
+      label: Qué pasa y qué esperabas / What happened and what you expected
+      description: Incluye el nodo que falla y el mensaje de error.
+    validations:
+      required: true
+  - type: textarea
+    id: pasos
+    attributes:
+      label: Pasos para repetirlo / Steps to reproduce
+  - type: input
+    id: version
+    attributes:
+      label: Versión de n8n / n8n version
+      placeholder: 2.21.0, en la nube o en servidor propio
+    validations:
+      required: true
